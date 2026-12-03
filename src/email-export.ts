@@ -176,3 +176,30 @@ export function emailToHtml(emailContent: { text: string; html: string }): strin
     }
     return emailContent.html;
 }
+
+/**
+ * Resolve an attachment reference to an actual attachment.
+ *
+ * Accepts the raw Gmail attachment ID, the attachment filename
+ * (case-insensitive), or a 1-based index into the attachment list.
+ * Gmail attachment IDs for larger attachments are ~400+ characters and
+ * error-prone to copy between tool calls, so filename and index make
+ * download_attachment usable without handling those tokens.
+ */
+export function resolveAttachment<T extends { id: string; filename: string }>(
+    attachments: T[],
+    ref: string
+): T | undefined {
+    if (!ref || attachments.length === 0) return undefined;
+
+    const byId = attachments.find(a => a.id === ref);
+    if (byId) return byId;
+
+    if (/^\d+$/.test(ref)) {
+        const idx = Number(ref);
+        if (idx >= 1 && idx <= attachments.length) return attachments[idx - 1];
+    }
+
+    const lower = ref.toLowerCase();
+    return attachments.find(a => a.filename === ref || a.filename.toLowerCase() === lower);
+}

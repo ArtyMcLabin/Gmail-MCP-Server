@@ -173,7 +173,7 @@ export const CreateFilterFromTemplateSchema = z.object({
 
 export const DownloadAttachmentSchema = z.object({
   messageId: z.string().describe("ID of the email message containing the attachment"),
-  attachmentId: z.string().describe("ID of the attachment to download"),
+  attachmentId: z.string().describe("ID of the attachment to download. Also accepts the attachment filename or its 1-based position in the message's attachment list (Gmail attachment IDs are 400+ characters and error-prone to copy)"),
   filename: z.string().optional().describe("Filename to save the attachment as (if not provided, uses original filename)"),
   savePath: z.string().optional().describe("Directory path to save the attachment (defaults to current directory)"),
 });
