@@ -20,7 +20,7 @@ import { createFilter, listFilters, getFilter, deleteFilter, filterTemplates, Gm
 import { parseEmailAddresses, filterOutEmail, addRePrefix, buildReferencesHeader, buildReplyAllRecipients } from "./reply-all-helpers.js";
 import { DEFAULT_SCOPES, scopeNamesToUrls, parseScopes, validateScopes, hasScope, getAvailableScopeNames } from "./scopes.js";
 import { toolDefinitions, toMcpTools, getToolByName, SendEmailSchema, ReadEmailSchema, SearchEmailsSchema, ModifyEmailSchema, DeleteEmailSchema, BatchModifyEmailsSchema, ReportPhishingSchema, BatchReportPhishingSchema, BatchDeleteEmailsSchema, CreateLabelSchema, UpdateLabelSchema, DeleteLabelSchema, GetOrCreateLabelSchema, CreateFilterSchema, GetFilterSchema, DeleteFilterSchema, CreateFilterFromTemplateSchema, DownloadAttachmentSchema, ReplyAllSchema, GetThreadSchema, ListInboxThreadsSchema, GetInboxWithThreadsSchema, DownloadEmailSchema, ModifyThreadSchema, SendDraftSchema, DeleteDraftSchema, UpdateDraftSchema } from "./tools.js";
-import { gmailMessageToJson, emailToTxt, emailToHtml, EmailAttachment } from "./email-export.js";
+import { gmailMessageToJson, emailToTxt, emailToHtml, EmailAttachment, resolveAttachment } from "./email-export.js";
 import { resolveToolPrefix } from "./tool-prefix.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1305,11 +1305,28 @@ async function main() {
                     const validatedArgs = DownloadAttachmentSchema.parse(args);
 
                     try {
+                        // Fetch the message to resolve the attachment reference.
+                        // Gmail attachment IDs for larger attachments are ~400+
+                        // characters and error-prone to copy between tool calls,
+                        // so also accept the attachment filename or its 1-based
+                        // index in the message's attachment list.
+                        const messageResponse = await gmail.users.messages.get({
+                            userId: 'me',
+                            id: validatedArgs.messageId,
+                            format: 'full',
+                        });
+                        const attachments = extractAttachments(messageResponse.data.payload as GmailMessagePart);
+                        const resolved = resolveAttachment(attachments, validatedArgs.attachmentId);
+                        if (!resolved) {
+                            const available = attachments.map((a, i) => `${i + 1}: ${a.filename}`).join(', ');
+                            throw new Error(`Attachment not found: ${validatedArgs.attachmentId}. Available attachments: ${available || 'none'}`);
+                        }
+
                         // Get the attachment data from Gmail API
                         const attachmentResponse = await gmail.users.messages.attachments.get({
                             userId: 'me',
                             messageId: validatedArgs.messageId,
-                            id: validatedArgs.attachmentId,
+                            id: resolved.id,
                         });
 
                         if (!attachmentResponse.data.data) {
@@ -1322,32 +1339,7 @@ async function main() {
 
                         // Determine save path and filename
                         const savePath = validatedArgs.savePath || process.cwd();
-                        let filename = validatedArgs.filename;
-
-                        if (!filename) {
-                            // Get original filename from message if not provided
-                            const messageResponse = await gmail.users.messages.get({
-                                userId: 'me',
-                                id: validatedArgs.messageId,
-                                format: 'full',
-                            });
-
-                            // Find the attachment part to get original filename
-                            const findAttachment = (part: any): string | null => {
-                                if (part.body && part.body.attachmentId === validatedArgs.attachmentId) {
-                                    return part.filename || `attachment-${validatedArgs.attachmentId}`;
-                                }
-                                if (part.parts) {
-                                    for (const subpart of part.parts) {
-                                        const found = findAttachment(subpart);
-                                        if (found) return found;
-                                    }
-                                }
-                                return null;
-                            };
-
-                            filename = findAttachment(messageResponse.data.payload) || `attachment-${validatedArgs.attachmentId}`;
-                        }
+                        let filename = validatedArgs.filename || resolved.filename;
 
                         // Sanitize filename to prevent path traversal
                         filename = path.basename(filename);
