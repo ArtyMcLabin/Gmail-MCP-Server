@@ -496,9 +496,23 @@ Attachments (2):
 
 Parameters:
 - `messageId`: The ID of the email containing the attachment
-- `attachmentId`: The attachment ID (shown in enhanced email display)
+- `attachmentId`: The attachment reference. Accepts one of:
+  - the attachment ID (shown in enhanced email display)
+  - the attachment filename (case-insensitive), e.g. `invoice.pdf`
+  - the 1-based position in the message's attachment list, e.g. `1`
+
+  Since Gmail attachment IDs for larger attachments are 400+ characters and error-prone to copy between tool calls, the filename or index form is recommended.
+  If the reference matches nothing, the tool lists the available attachments.
 - `savePath`: Directory to save the file (optional, defaults to current directory)
 - `filename`: Custom filename (optional, uses original filename if not provided)
+
+```json
+{
+  "messageId": "182ab45cd67ef",
+  "attachmentId": "invoice.pdf",
+  "savePath": "/path/to/downloads"
+}
+```
 
 ### 5. Search Emails (`search_emails`)
 Searches for emails using Gmail search syntax.
