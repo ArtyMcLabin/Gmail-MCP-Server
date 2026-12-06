@@ -72,5 +72,8 @@
     "mcp-evals": "^1.0.18",
     "typescript": "^5.3.3",
     "vitest": "^4.0.18"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2"
   }
 }
