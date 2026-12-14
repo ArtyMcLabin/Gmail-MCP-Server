@@ -159,8 +159,16 @@ async function loadCredentials() {
         }
 
         if (!fs.existsSync(OAUTH_PATH)) {
-            console.error('Error: OAuth keys file not found. Please place gcp-oauth.keys.json in current directory or', CONFIG_DIR);
-            process.exit(1);
+            if (process.argv[2] === 'auth') {
+                console.error('Error: OAuth keys file not found. Please place gcp-oauth.keys.json in current directory or', CONFIG_DIR);
+                process.exit(1);
+            }
+            // Serve tools/list without credentials so clients and directories
+            // (e.g. Glama) can introspect the server. Gmail calls fail until the
+            // keys are placed and `auth` has been run.
+            console.error('Warning: OAuth keys file not found in', CONFIG_DIR, '- starting without Gmail access; tool calls will fail until you run auth.');
+            oauth2Client = new OAuth2Client();
+            return;
         }
 
         const keysContent = JSON.parse(fs.readFileSync(OAUTH_PATH, 'utf8'));
