@@ -345,3 +345,13 @@ describe("extractHeaders CC/BCC", () => {
     expect(indexSource).toContain("${bcc ? `\\nBCC: ${bcc}` : ''}");
   });
 });
+describe("DownloadEmailSchema messageId confinement", () => {
+  it("rejects path separators and traversal in messageId", () => {
+    for (const bad of ["../../etc/x", "a/b", "..\\x", "a.b", ""]) {
+      expect(() => DownloadEmailSchema.parse({ messageId: bad, savePath: "/tmp" })).toThrow();
+    }
+  });
+  it("accepts a normal Gmail id", () => {
+    expect(DownloadEmailSchema.parse({ messageId: "18c3f_A-b9", savePath: "/tmp" }).messageId).toBe("18c3f_A-b9");
+  });
+});

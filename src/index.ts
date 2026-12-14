@@ -733,7 +733,11 @@ async function main() {
 
                         // Write file
                         const filename = `${messageId}.${format}`;
-                        const fullPath = path.join(savePath, filename);
+                        const resolvedSavePath = path.resolve(savePath);
+                        const fullPath = path.resolve(resolvedSavePath, path.basename(filename));
+                        if (path.dirname(fullPath) !== resolvedSavePath) {
+                            throw new Error('Invalid messageId: path traversal detected');
+                        }
                         fs.writeFileSync(fullPath, content, "utf-8");
                         const stats = fs.statSync(fullPath);
 

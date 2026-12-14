@@ -179,7 +179,8 @@ export const DownloadAttachmentSchema = z.object({
 });
 
 export const DownloadEmailSchema = z.object({
-  messageId: z.string().describe("ID of the email message to download"),
+  messageId: z.string().regex(/^[A-Za-z0-9_-]+$/, "messageId must contain only letters, digits, '_' and '-'")
+    .describe("ID of the email message to download"),
   savePath: z.string().describe("Directory path to save the email file"),
   format: z.enum(['json', 'eml', 'txt', 'html']).optional().default('json')
     .describe("Output format: json (structured data), eml (raw RFC822), txt (plain text), html (formatted HTML)"),
