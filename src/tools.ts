@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
 
 // Schema definitions
 
@@ -498,9 +497,16 @@ export function toMcpTools(tools: ToolDefinition[]) {
   return tools.map(tool => ({
     name: tool.name,
     description: tool.description,
-    // zod-to-json-schema >=3.25 types its param from "zod/v3"; comparing that to
-    // our "zod" ZodType recurses until tsc gives up (TS2589). Same runtime class.
-    inputSchema: zodToJsonSchema(tool.schema as unknown as Parameters<typeof zodToJsonSchema>[0]),
+    // Describe request inputs while preserving the advertised closed object contract.
+    inputSchema: z.toJSONSchema(tool.schema, {
+      target: "draft-07",
+      io: "input",
+      override: ({ zodSchema, jsonSchema }) => {
+        if (zodSchema instanceof z.ZodObject) {
+          jsonSchema.additionalProperties = false;
+        }
+      },
+    }),
     annotations: tool.annotations,
   }));
 }

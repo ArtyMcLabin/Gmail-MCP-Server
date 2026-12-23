@@ -1146,12 +1146,31 @@ Open your PR against `experimental` when possible. If you target `main`, a maint
 To bypass for commits that genuinely don't need a docs update (dependency bumps, CI config changes), include `[skip-readme]` or `[no-readme]` in your commit message or PR title.
 
 
-## Running evals
+### Input schema compatibility
 
-The evals package loads an mcp client that then runs the index.ts file, so there is no need to rebuild between tests. You can load environment variables by prefixing the npx command. Full documentation can be found [here](https://www.mcpevals.io/docs).
+Tool inputs use Zod 4 and its native JSON Schema converter. The advertised MCP schemas retain Draft 7, optional input defaults, and closed objects at every nesting level. Runtime parsing continues to strip extra object fields and apply the existing refinements.
+
+Validation errors returned through MCP use Zod 4's message formatting and issue codes. Clients that inspect error text or Zod issues should account for those diagnostics when upgrading.
+
+The focused schema tests cover every registered tool, optional defaults, nested objects, runtime parsing, and discovery through an in-memory MCP client/server. They use synthetic inputs and leave Gmail and OAuth outside the test:
 
 ```bash
-OPENAI_API_KEY=your-key  npx mcp-eval src/evals/evals.ts src/index.ts
+npm ci
+npm test -- src/tool-schemas.test.ts
+npm run typecheck
+npm run build
+npm test
+```
+
+
+## Running evals
+
+The private `src/evals` workspace declares the existing evaluation provider and its Zod 3 peer as development dependencies. `npm ci` installs that workspace alongside the server dependencies; the published server uses Zod 4 and excludes the development eval files. The evaluation dependency tree retains its own advisory findings in `npm audit`.
+
+The workspace command runs from the repository root and loads `src/evals/evals.ts` with `src/index.ts`, preserving environment and relative-path resolution. The evals package loads the server directly, so source changes are available without rebuilding. You can load environment variables by prefixing the command. Full documentation can be found [here](https://www.mcpevals.io/docs).
+
+```bash
+OPENAI_API_KEY=your-key npm run eval
 ```
 
 ## License
