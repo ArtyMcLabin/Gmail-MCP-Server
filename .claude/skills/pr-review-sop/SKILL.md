@@ -19,6 +19,13 @@ Heuristics:
 
 MISMATCH handling: don't build it, don't merge it. **Pitch the item to the maintainer FIRST (angry-king style) and close only after his explicit call** - never auto-close a contributor's PR/issue on philosophy grounds alone (Arty directive 2026-07-10: outward-facing closures are his judgment, MISMATCH verdict or not). Once he says close: comment kindly, point to klodr/gmail-mcp, close.
 
+## Order Of Every Review (issues and PRs alike, maintainer directive 2026-12-24)
+
+1. **What contribution do they want?** Name the need in one line, apart from the code. Then the philosophy verdict on the need.
+2. **Is the need worthwhile?** Then it gets solved: merge their code if it is right, or fix it ourselves on top and credit them if it is not. Declining code is not declining the idea.
+3. **Security and damage, always:** what could accepting this break or leak, for us and for users.
+4. **Tell the maintainer directly, before merging:** one line per item with want, verdict, damage check and what we do. He reviews the features that go in.
+
 ## Branch Workflow
 
 **Two-branch model: `main` (stable) and `experimental` (staging).**
