@@ -153,6 +153,26 @@ describe('reply threading (#63)', () => {
         expect(header(raw, 'In-Reply-To')).toBe('<newest@example.com>');
         expect(header(raw, 'References')).toBe('<first@example.com> <newest@example.com>');
     });
+
+    it.each(['send_email', 'draft_email', 'update_draft'])(
+        "%s refuses Gmail's internal message id as inReplyTo and writes nothing", async (tool) => {
+            for (const inReplyTo of ['19abcdef01234567', '<19abcdef01234567>']) {
+                const { text } = await call(tool, { ...mail, draftId: 'r1', inReplyTo });
+                expect(text).toContain('Message-ID header');
+                expect(text).toContain('threadId');
+            }
+            expect(users.messages.send).not.toHaveBeenCalled();
+            expect(users.drafts.create).not.toHaveBeenCalled();
+            expect(users.drafts.update).not.toHaveBeenCalled();
+        },
+    );
+
+    it('uses an explicit Message-ID instead of looking the thread up', async () => {
+        await call('draft_email', { ...mail, inReplyTo: '<first@example.com>' });
+
+        expect(header(sentRaw(users.drafts.create), 'In-Reply-To')).toBe('<first@example.com>');
+        expect(users.threads.get).not.toHaveBeenCalled();
+    });
 });
 
 describe('download_attachment references (#65)', () => {

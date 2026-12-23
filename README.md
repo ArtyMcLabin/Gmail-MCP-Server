@@ -482,7 +482,7 @@ Creates a draft email without sending it. **Also supports attachments**.
 }
 ```
 
-**Replying in an existing conversation** (also `send_email` and `update_draft`): pass its `threadId`. The server sets `In-Reply-To` and `References` from the newest message in the thread, ignoring unsent drafts.
+**Replying in an existing conversation** (also `send_email` and `update_draft`): pass its `threadId`. The server sets `In-Reply-To` and `References` from the newest message in the thread, ignoring unsent drafts. To answer an earlier message instead, also pass `inReplyTo`: the `Message-ID:` header that `read_email` shows, like `<abc123@mail.example.com>`. Gmail's internal message id (`messageId` in the other tools) is rejected there, because no mail client can thread by it.
 
 ### 3. Read Email (`read_email`)
 Retrieves the content of a specific email by its ID. **Now shows enhanced attachment information**.

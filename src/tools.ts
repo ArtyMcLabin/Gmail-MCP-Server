@@ -20,6 +20,19 @@ export const InlineImageSchema = z.object({
     message: "`contentType` is required when an inline image uses `content`",
   });
 
+// Gmail's own message ids are 64-bit numbers in hex (15-16 digits). In an
+// In-Reply-To header one matches no message, so the reply loses its thread.
+const GMAIL_INTERNAL_ID = /^\s*(?:<|&lt;)?[0-9a-f]{15,16}(?:>|&gt;)?\s*$/i;
+
+const InReplyToSchema = z.string().optional()
+  .refine(value => !value || !GMAIL_INTERNAL_ID.test(value), {
+    message: "inReplyTo must be the Message-ID header of the message (like <abc123@mail.example.com>, shown by read_email), " +
+      "not Gmail's internal message id. To reply to the newest message in a thread, leave it out and pass threadId.",
+  })
+  .describe("Message-ID header of the message being replied to, e.g. `<abc123@mail.example.com>` (the `Message-ID:` line of read_email). " +
+    "Not Gmail's internal message id, which is rejected. " +
+    "Leave it out to reply to the newest message of `threadId`.");
+
 export const SendEmailSchema = z.object({
   to: z.array(z.string()).describe("List of recipient email addresses"),
   subject: z.string().describe("Email subject"),
@@ -30,7 +43,7 @@ export const SendEmailSchema = z.object({
   cc: z.array(z.string()).optional().describe("List of CC recipients"),
   bcc: z.array(z.string()).optional().describe("List of BCC recipients"),
   threadId: z.string().optional().describe("Thread ID to reply to"),
-  inReplyTo: z.string().optional().describe("Message ID being replied to"),
+  inReplyTo: InReplyToSchema,
   attachments: z.array(z.string()).optional().describe("List of file paths to attach to the email"),
   inlineImages: z.array(InlineImageSchema).optional().describe("Images embedded inline in the HTML body, each referenced from htmlBody as <img src=\"cid:CID\">. Requires htmlBody to be set."),
 });
@@ -80,7 +93,7 @@ export const UpdateDraftSchema = z.object({
   cc: z.array(z.string()).optional().describe("List of CC recipients"),
   bcc: z.array(z.string()).optional().describe("List of BCC recipients"),
   threadId: z.string().optional().describe("Thread ID to reply to"),
-  inReplyTo: z.string().optional().describe("Message ID being replied to"),
+  inReplyTo: InReplyToSchema,
   attachments: z.array(z.string()).optional().describe("List of file paths to attach to the email"),
   inlineImages: z.array(InlineImageSchema).optional().describe("Images embedded inline in the HTML body, each referenced from htmlBody as <img src=\"cid:CID\">. Requires htmlBody to be set."),
 });
