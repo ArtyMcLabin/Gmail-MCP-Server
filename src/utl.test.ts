@@ -5,7 +5,7 @@
  * 1. createEmailMessage uses separate `references` field when provided
  * 2. createEmailMessage falls back to `inReplyTo` for References when no `references` field
  * 3. No References/In-Reply-To headers on new emails
- * 4. Source verification: createEmailWithNodemailer uses references field
+ * 4. Both builders write every Message-ID as <id>
  * 5. Source verification: handleEmailAction auto-resolves threading headers
  * 6. Source verification: read_email returns Message-ID
  */
@@ -14,7 +14,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createEmailMessage } from './utl.js';
+import { createEmailMessage, createEmailWithNodemailer } from './utl.js';
 
 // Resolve src directory
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -69,12 +69,44 @@ describe('Email threading headers', () => {
     });
 });
 
-describe('Source verification', () => {
-    it('createEmailWithNodemailer uses references field with inReplyTo fallback', () => {
-        const source = fs.readFileSync(path.join(srcDir, 'utl.ts'), 'utf-8');
-        expect(source).toContain('references: validatedArgs.references || validatedArgs.inReplyTo');
+describe.each([
+    ['createEmailMessage', async (args: any) => createEmailMessage(args)],
+    ['createEmailWithNodemailer', createEmailWithNodemailer],
+])('Message-ID form written by %s', (_name, build) => {
+    const mail = { to: ['test@example.com'], subject: 'Re: Ids', body: 'Reply body' };
+
+    it.each([
+        ['in angle brackets', '<a@example.com>'],
+        ['without angle brackets', 'a@example.com'],
+        ['surrounded by whitespace', ' <a@example.com>\r\n'],
+        ['with HTML-escaped angle brackets', '&lt;a@example.com&gt;'],
+    ])('writes an id given %s as <id>', async (_form, inReplyTo) => {
+        const raw = await build({ ...mail, inReplyTo });
+        expect(getHeader(raw, 'In-Reply-To')).toBe('<a@example.com>');
+        expect(getHeader(raw, 'References')).toBe('<a@example.com>');
     });
 
+    it('normalises every id in references', async () => {
+        const raw = await build({
+            ...mail,
+            inReplyTo: '<c@example.com>',
+            references: '<a@example.com>\r\n b@example.com &lt;c@example.com&gt;',
+        });
+        expect(getHeader(raw, 'References')).toBe('<a@example.com> <b@example.com> <c@example.com>');
+    });
+
+    it('leaves an id alone when its brackets are not escaped', async () => {
+        const raw = await build({ ...mail, inReplyTo: '<a&amp;b@example.com>' });
+        expect(getHeader(raw, 'In-Reply-To')).toBe('<a&amp;b@example.com>');
+    });
+
+    it('cannot inject another header', async () => {
+        const raw = await build({ ...mail, inReplyTo: '<a@example.com>\r\nBcc: other@example.com' });
+        expect(getHeader(raw, 'Bcc')).toBeNull();
+    });
+});
+
+describe('Source verification', () => {
     it('handleEmailAction auto-resolves threading headers', () => {
         const source = fs.readFileSync(path.join(srcDir, 'index.ts'), 'utf-8');
         expect(source).toContain('validatedArgs.threadId && !validatedArgs.inReplyTo');
@@ -84,8 +116,7 @@ describe('Source verification', () => {
     });
 
     it('auto-resolve picks the reply parent by internalDate, not by array position', () => {
-        // Regression guard for ArtyMcLabin/PersonalAssistant-ClaudeCode#208: the
-        // reply parent used to be threadMessages[length - 1]. Gmail does not
+        // Regression guard: the reply parent used to be threadMessages[length - 1]. Gmail does not
         // guarantee that array is chronological, and anchoring a draft to a
         // non-newest parent makes it list in Drafts without ever rendering
         // inside the conversation.

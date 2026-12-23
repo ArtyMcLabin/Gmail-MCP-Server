@@ -36,6 +36,25 @@ function sanitizeHeaderValue(value: string): string {
     return value.replace(/[\r\n\0]/g, '');
 }
 
+/**
+ * Write every Message-ID in a header value as `<id>`, separated by one space.
+ * Callers pass ids bare, or with the brackets HTML-escaped by a client that
+ * treated them as a tag. Mail clients match the header literally, so either
+ * form silently breaks threading.
+ */
+function normalizeMessageIds(value: string | undefined): string {
+    if (!value) return '';
+    let text = value.replace(/[\r\n\0]/g, ' ');
+    if (/&lt;|&gt;/i.test(text)) {
+        text = text.replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&');
+    }
+    return (text.match(/<[^<>]*>|[^\s<>]+/g) ?? [])
+        .map((id) => id.replace(/[<>]/g, '').trim())
+        .filter(Boolean)
+        .map((id) => `<${id}>`)
+        .join(' ');
+}
+
 export function createEmailMessage(validatedArgs: any): string {
     const encodedSubject = encodeEmailHeader(sanitizeHeaderValue(validatedArgs.subject));
     // Determine content type based on available content and explicit mimeType
@@ -62,10 +81,8 @@ export function createEmailMessage(validatedArgs: any): string {
     const to = (validatedArgs.to as string[]).map(sanitizeHeaderValue).join(', ');
     const cc = validatedArgs.cc ? (validatedArgs.cc as string[]).map(sanitizeHeaderValue).join(', ') : '';
     const bcc = validatedArgs.bcc ? (validatedArgs.bcc as string[]).map(sanitizeHeaderValue).join(', ') : '';
-    const inReplyTo = validatedArgs.inReplyTo ? sanitizeHeaderValue(validatedArgs.inReplyTo) : '';
-    const references = validatedArgs.references
-        ? sanitizeHeaderValue(validatedArgs.references)
-        : validatedArgs.inReplyTo ? sanitizeHeaderValue(validatedArgs.inReplyTo) : '';
+    const inReplyTo = normalizeMessageIds(validatedArgs.inReplyTo);
+    const references = normalizeMessageIds(validatedArgs.references) || inReplyTo;
 
     // Common email headers
     const emailParts = [
@@ -138,7 +155,7 @@ export async function createEmailWithNodemailer(validatedArgs: any): Promise<str
     // Inline images can only be referenced from an HTML body via cid: URLs.
     const inlineImages = validatedArgs.inlineImages || [];
     if (inlineImages.length > 0 && !validatedArgs.htmlBody) {
-        throw new Error('inlineImages require htmlBody — a cid: reference only resolves from HTML content');
+        throw new Error('inlineImages require htmlBody - a cid: reference only resolves from HTML content');
     }
 
     // Prepare attachments for nodemailer
@@ -178,7 +195,7 @@ export async function createEmailWithNodemailer(validatedArgs: any): Promise<str
     // Inline images: nodemailer emits a multipart/related container and sets
     // Content-ID + Content-Disposition: inline for any attachment carrying a `cid`.
     for (const img of inlineImages) {
-        // `cid` lands in a Content-ID header — strip CR/LF/NUL as defense in depth
+        // `cid` lands in a Content-ID header - strip CR/LF/NUL as defense in depth
         // on top of the schema-level character restriction.
         const cid = sanitizeHeaderValue(String(img.cid || ''));
         if (!cid) {
@@ -223,8 +240,8 @@ export async function createEmailWithNodemailer(validatedArgs: any): Promise<str
         text: validatedArgs.body,
         html: validatedArgs.htmlBody,
         attachments: attachments,
-        inReplyTo: validatedArgs.inReplyTo,
-        references: validatedArgs.references || validatedArgs.inReplyTo
+        inReplyTo: normalizeMessageIds(validatedArgs.inReplyTo),
+        references: normalizeMessageIds(validatedArgs.references || validatedArgs.inReplyTo)
     };
 
     // Generate the raw message
