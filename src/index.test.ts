@@ -101,6 +101,52 @@ describe('starting without OAuth keys', () => {
     });
 });
 
+/** Decoded MIME source of the message handed to a fake Gmail write call. */
+function sentRaw(write: ReturnType<typeof vi.fn>): string {
+    const { requestBody } = write.mock.calls[0][0];
+    return Buffer.from((requestBody.message ?? requestBody).raw, 'base64url').toString('utf8');
+}
+
+function header(raw: string, name: string): string | undefined {
+    // Unfold first: a long References header is wrapped over several lines.
+    const head = raw.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, ' ');
+    return head.match(new RegExp(`^${name}: (.*)$`, 'mi'))?.[1].trim();
+}
+
+describe('reply threading (#63)', () => {
+    const message = (id: string, internalDate: string, labelIds: string[]) => ({
+        internalDate,
+        labelIds,
+        payload: { headers: [{ name: 'Message-ID', value: id }] },
+    });
+    const thread = {
+        data: {
+            messages: [
+                message('<first@example.com>', '1000', ['INBOX']),
+                message('<newest@example.com>', '2000', ['INBOX']),
+                message('<draft@example.com>', '3000', ['DRAFT']),
+            ],
+        },
+    };
+    const mail = { to: ['jane@example.com'], subject: 'Re: Plan', body: 'Hi', threadId: 'thread1' };
+
+    beforeEach(async () => {
+        await startServer();
+        users.threads.get.mockResolvedValue(thread);
+        users.drafts.create.mockResolvedValue({ data: { id: 'r1' } });
+        users.drafts.update.mockResolvedValue({ data: { id: 'r1' } });
+    });
+
+    it('draft_email replies to the newest real message, not to a draft in the thread', async () => {
+        await call('draft_email', mail);
+
+        const raw = sentRaw(users.drafts.create);
+        expect(header(raw, 'In-Reply-To')).toBe('<newest@example.com>');
+        expect(header(raw, 'References')).toBe('<first@example.com> <newest@example.com>');
+        expect(users.drafts.create.mock.calls[0][0].requestBody.message.threadId).toBe('thread1');
+    });
+});
+
 describe('download_attachment references (#65)', () => {
     const file = (filename: string, attachmentId: string, size: number) => ({
         filename, mimeType: 'application/pdf', body: { attachmentId, size },

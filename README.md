@@ -482,6 +482,8 @@ Creates a draft email without sending it. **Also supports attachments**.
 }
 ```
 
+**Replying in an existing conversation** (also `send_email`): pass its `threadId`. The server sets `In-Reply-To` and `References` from the newest message in the thread, ignoring unsent drafts.
+
 ### 3. Read Email (`read_email`)
 Retrieves the content of a specific email by its ID. **Now shows enhanced attachment information**.
 

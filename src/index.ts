@@ -517,7 +517,10 @@ async function main() {
                             metadataHeaders: ['Message-ID'],
                         });
 
-                        const threadMessages = threadResponse.data.messages || [];
+                        // threads.get also returns unsent drafts. A reply anchored to one
+                        // has a parent nobody ever received, so leave them out.
+                        const threadMessages = (threadResponse.data.messages || [])
+                            .filter((msg) => !msg.labelIds?.includes('DRAFT'));
                         if (threadMessages.length > 0) {
                             // Order by internalDate, NOT by array position.
                             //
