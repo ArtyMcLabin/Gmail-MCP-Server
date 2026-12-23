@@ -442,7 +442,7 @@ HTML Email Example:
 }
 ```
 
-Multipart Email Example (HTML + Plain Text):
+Multipart Email Example (HTML + Plain Text). Any message with an `htmlBody` is sent this way, so `mimeType` can be left out:
 ```json
 {
   "to": ["recipient@example.com"],
@@ -720,8 +720,8 @@ Replies to all recipients of an email. Automatically fetches the original email 
 Parameters:
 - `messageId` (required): ID of the email to reply to
 - `body` (required): Reply body (plain text, or fallback when using multipart)
-- `htmlBody` (optional): HTML version of the reply body
-- `mimeType` (optional): `text/plain` (default), `text/html`, or `multipart/alternative`
+- `htmlBody` (optional): HTML version of the reply body, sent next to the plain-text `body`
+- `mimeType` (optional): `text/plain` (default), `text/html`, or `multipart/alternative`. Not needed with `htmlBody`
 - `attachments` (optional): Array of file paths to attach
 
 ### 21. Modify Thread (`modify_thread`)

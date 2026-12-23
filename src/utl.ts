@@ -60,9 +60,10 @@ export function createEmailMessage(validatedArgs: any): string {
     // Determine content type based on available content and explicit mimeType
     let mimeType = validatedArgs.mimeType || 'text/plain';
     
-    // If htmlBody is provided and mimeType isn't explicitly set to text/plain,
-    // use multipart/alternative to include both versions
-    if (validatedArgs.htmlBody && mimeType !== 'text/plain') {
+    // An htmlBody always goes out next to the plain-text body, whatever mimeType
+    // says: the tool schemas default it to text/plain, so an omitted mimeType must
+    // not drop the HTML. The attachment builder behaves the same way.
+    if (validatedArgs.htmlBody) {
         mimeType = 'multipart/alternative';
     }
 

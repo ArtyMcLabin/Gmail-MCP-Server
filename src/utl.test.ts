@@ -106,6 +106,24 @@ describe.each([
     });
 });
 
+describe('htmlBody in mail without attachments (#61)', () => {
+    const mail = { to: ['test@example.com'], subject: 'Html', body: 'plain words', htmlBody: '<p>html words</p>' };
+
+    it.each([undefined, 'text/plain', 'text/html', 'multipart/alternative'])(
+        'sends both the plain-text and the HTML part when mimeType is %s', (mimeType) => {
+            const raw = createEmailMessage({ ...mail, mimeType });
+            expect(getHeader(raw, 'Content-Type')).toContain('multipart/alternative');
+            expect(raw).toContain('plain words');
+            expect(raw).toContain('<p>html words</p>');
+        },
+    );
+
+    it('stays plain text without an htmlBody', () => {
+        const raw = createEmailMessage({ ...mail, htmlBody: undefined });
+        expect(getHeader(raw, 'Content-Type')).toBe('text/plain; charset=UTF-8');
+    });
+});
+
 describe('Source verification', () => {
     it('handleEmailAction auto-resolves threading headers', () => {
         const source = fs.readFileSync(path.join(srcDir, 'index.ts'), 'utf-8');

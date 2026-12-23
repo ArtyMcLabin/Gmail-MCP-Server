@@ -2,6 +2,9 @@ import { z } from "zod";
 
 // Schema definitions
 
+const HTML_BODY_DESCRIPTION =
+  "HTML version of the body. When set, the message carries both versions (multipart/alternative), with `body` as the plain-text one.";
+
 // Inline image embedded in an HTML body and referenced via a cid: URL.
 // Exactly one of `path` / `content` must be set; `contentType` is required with `content`.
 export const InlineImageSchema = z.object({
@@ -38,8 +41,8 @@ export const SendEmailSchema = z.object({
   subject: z.string().describe("Email subject"),
   body: z.string().describe("Email body content (used for text/plain or when htmlBody not provided)"),
   from: z.string().optional().describe("Sender email address (must be a configured send-as alias in Gmail settings). Defaults to account's default send-as address if not specified."),
-  htmlBody: z.string().optional().describe("HTML version of the email body"),
-  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type"),
+  htmlBody: z.string().optional().describe(HTML_BODY_DESCRIPTION),
+  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type. Not needed with htmlBody."),
   cc: z.array(z.string()).optional().describe("List of CC recipients"),
   bcc: z.array(z.string()).optional().describe("List of BCC recipients"),
   threadId: z.string().optional().describe("Thread ID to reply to"),
@@ -88,8 +91,8 @@ export const UpdateDraftSchema = z.object({
   subject: z.string().describe("Email subject"),
   body: z.string().describe("Email body content (used for text/plain or when htmlBody not provided)"),
   from: z.string().optional().describe("Sender email address (must be a configured send-as alias in Gmail settings). Defaults to account's default send-as address if not specified."),
-  htmlBody: z.string().optional().describe("HTML version of the email body"),
-  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type"),
+  htmlBody: z.string().optional().describe(HTML_BODY_DESCRIPTION),
+  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type. Not needed with htmlBody."),
   cc: z.array(z.string()).optional().describe("List of CC recipients"),
   bcc: z.array(z.string()).optional().describe("List of BCC recipients"),
   threadId: z.string().optional().describe("Thread ID to reply to"),
@@ -229,8 +232,8 @@ export const GetInboxWithThreadsSchema = z.object({
 export const ReplyAllSchema = z.object({
   messageId: z.string().describe("ID of the email message to reply to"),
   body: z.string().describe("Reply body content (used for text/plain or when htmlBody not provided)"),
-  htmlBody: z.string().optional().describe("HTML version of the reply body"),
-  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type"),
+  htmlBody: z.string().optional().describe(HTML_BODY_DESCRIPTION),
+  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type. Not needed with htmlBody."),
   attachments: z.array(z.string()).optional().describe("List of file paths to attach to the reply"),
   inlineImages: z.array(InlineImageSchema).optional().describe("Images embedded inline in the HTML body, each referenced from htmlBody as <img src=\"cid:CID\">. Requires htmlBody to be set."),
 });

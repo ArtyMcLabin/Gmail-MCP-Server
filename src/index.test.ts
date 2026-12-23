@@ -175,6 +175,20 @@ describe('reply threading (#63)', () => {
     });
 });
 
+describe('htmlBody without mimeType (#61)', () => {
+    it.each([['send_email', users.messages.send], ['draft_email', users.drafts.create]] as const)(
+        '%s keeps the HTML part', async (tool, write) => {
+            await startServer();
+            write.mockResolvedValue({ data: { id: 'x1' } });
+
+            await call(tool, { to: ['jane@example.com'], subject: 'Hi', body: 'plain words', htmlBody: '<p>html words</p>' });
+
+            expect(header(sentRaw(write), 'Content-Type')).toContain('multipart/alternative');
+            expect(sentRaw(write)).toContain('<p>html words</p>');
+        },
+    );
+});
+
 describe('download_attachment references (#65)', () => {
     const file = (filename: string, attachmentId: string, size: number) => ({
         filename, mimeType: 'application/pdf', body: { attachmentId, size },
