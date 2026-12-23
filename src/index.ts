@@ -24,7 +24,7 @@ import { toolDefinitions, toMcpTools, getToolByName, SendEmailSchema, ReadEmailS
 import { gmailMessageToJson, emailToTxt, emailToHtml, EmailAttachment, listAttachments, resolveAttachment } from "./email-export.js";
 import { resolveToolPrefix } from "./tool-prefix.js";
 import { resolveAttachmentFilename } from "./attachment-filename.js";
-import { runDoctorCli } from "./auth-doctor.js";
+import { RESTART_ADVICE, runDoctorCli } from "./auth-doctor.js";
 import { listenLoopback, isPrimaryBindMissing, portOwnerHint } from "./auth-listener.js";
 import { ReloadingOAuth2Client } from "./credential-reload.js";
 
@@ -319,7 +319,7 @@ async function authenticate(scopes: string[]) {
             res.end('Authentication successful! You can close this window.');
             console.log('Credentials written to:', CREDENTIALS_PATH);
             console.log('Scopes granted:', scopes.join(', '));
-            console.log('Note: running servers switch to this token once Google rejects their old one. Restart the MCP clients only if you changed scopes, or if a server started before any credentials existed.');
+            console.log(`Note: ${RESTART_ADVICE}`);
             callbackDone();
         } catch (error) {
             res.writeHead(500);

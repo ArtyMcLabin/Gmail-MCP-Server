@@ -1,8 +1,8 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { classifyRefreshResponse, parseCredentialsFile, runDoctorChecks } from './auth-doctor.js';
+import { classifyRefreshResponse, parseCredentialsFile, runDoctorChecks, runDoctorCli } from './auth-doctor.js';
 
 const tempDirs: string[] = [];
 
@@ -166,5 +166,23 @@ describe('runDoctorChecks', () => {
             fetchImpl: stubFetch(200, { access_token: 'a', expires_in: 100 }),
         });
         expect(report.verdict).toBe('healthy');
+    });
+});
+
+describe('runDoctorCli', () => {
+    it('says a changed account or OAuth client needs a client restart', async () => {
+        const dir = makeTempDir();
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            const exitCode = await runDoctorCli({
+                GMAIL_CREDENTIALS_PATH: path.join(dir, 'credentials.json'),
+                GMAIL_OAUTH_PATH: path.join(dir, 'keys.json'),
+            });
+            const output = log.mock.calls.flat().join(' ');
+            expect(exitCode).toBe(1);
+            expect(output).toMatch(/restart the MCP clients if you signed in to a different account, changed the OAuth client/i);
+        } finally {
+            log.mockRestore();
+        }
     });
 });

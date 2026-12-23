@@ -50,6 +50,12 @@ interface OAuthKeys {
     web?: { client_id?: string; client_secret?: string };
 }
 
+/** Printed by `doctor` and after `auth`: when a re-auth reaches running servers, and when it does not. */
+export const RESTART_ADVICE =
+    'Running servers switch to the new token once Google rejects their old one. ' +
+    'Restart the MCP clients if you signed in to a different account, changed the OAuth client or the scopes, ' +
+    'or if a server started before any credentials existed.';
+
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
 /** Read and shape the on-disk credentials file; null when unreadable or empty. */
@@ -174,7 +180,7 @@ export async function runDoctorCli(env: NodeJS.ProcessEnv): Promise<number> {
     }
     console.log(`Verdict:     needs re-auth (${report.error}) — ${report.errorDescription ?? ''}`.trimEnd());
     console.log('Fix: run `gmail-mcp auth --scopes=<your scopes>` with this account\'s');
-    console.log('GMAIL_OAUTH_PATH / GMAIL_CREDENTIALS_PATH env vars. Running servers switch to the new token on their own;');
-    console.log('restart the MCP clients only if you changed scopes, or if a server started before any credentials existed.');
+    console.log('GMAIL_OAUTH_PATH / GMAIL_CREDENTIALS_PATH env vars.');
+    console.log(RESTART_ADVICE);
     return 1;
 }
