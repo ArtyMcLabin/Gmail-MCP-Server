@@ -145,6 +145,14 @@ describe('reply threading (#63)', () => {
         expect(header(raw, 'References')).toBe('<first@example.com> <newest@example.com>');
         expect(users.drafts.create.mock.calls[0][0].requestBody.message.threadId).toBe('thread1');
     });
+
+    it('update_draft keeps the threading headers draft_email would set', async () => {
+        await call('update_draft', { ...mail, draftId: 'r1' });
+
+        const raw = sentRaw(users.drafts.update);
+        expect(header(raw, 'In-Reply-To')).toBe('<newest@example.com>');
+        expect(header(raw, 'References')).toBe('<first@example.com> <newest@example.com>');
+    });
 });
 
 describe('download_attachment references (#65)', () => {

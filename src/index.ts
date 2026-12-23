@@ -503,80 +503,87 @@ async function main() {
             return { isError: true, content: [{ type: "text", text: `Error: ${missingKeysError}` }] };
         }
 
+        /**
+         * Fill in-place the In-Reply-To / References a message needs to land in
+         * `threadId`, when the caller gave no inReplyTo. Used by every tool that
+         * writes a message into a thread, so a draft update keeps its threading.
+         */
+        async function resolveThreadingHeaders(validatedArgs: any): Promise<void> {
+            if (validatedArgs.threadId && !validatedArgs.inReplyTo) {
+                try {
+                    const threadResponse = await gmail.users.threads.get({
+                        userId: 'me',
+                        id: validatedArgs.threadId,
+                        format: 'metadata',
+                        metadataHeaders: ['Message-ID'],
+                    });
+
+                    // threads.get also returns unsent drafts. A reply anchored to one
+                    // has a parent nobody ever received, so leave them out.
+                    const threadMessages = (threadResponse.data.messages || [])
+                        .filter((msg) => !msg.labelIds?.includes('DRAFT'));
+                    if (threadMessages.length > 0) {
+                        // Order by internalDate, NOT by array position.
+                        //
+                        // The array Gmail returns is not reliably chronological, and the
+                        // previous code took threadMessages[length - 1] as the reply
+                        // parent. On a real thread that picked one of our OWN earlier
+                        // sent messages, and a draft anchored to a non-tail parent lists
+                        // in the Drafts panel but never renders inside the conversation.
+                        // That is the recurring "I see it in drafts, I click it, the
+                        // thread has no draft" symptom.
+                        //
+                        // Messages missing internalDate keep their original relative
+                        // position, so this degrades to the old behaviour rather than
+                        // shuffling anything unpredictably.
+                        const ordered = threadMessages
+                            .map((msg, idx) => ({ msg, idx }))
+                            .sort((a, b) => {
+                                const da = Number(a.msg.internalDate ?? NaN);
+                                const db = Number(b.msg.internalDate ?? NaN);
+                                if (Number.isFinite(da) && Number.isFinite(db) && da !== db) {
+                                    return da - db;
+                                }
+                                return a.idx - b.idx;
+                            })
+                            .map((entry) => entry.msg);
+
+                        const messageIdOf = (msg: any): string | undefined =>
+                            (msg?.payload?.headers || []).find(
+                                (h: any) => h.name?.toLowerCase() === 'message-id'
+                            )?.value ?? undefined;
+
+                        // References chain in chronological order
+                        const allMessageIds: string[] = [];
+                        for (const msg of ordered) {
+                            const id = messageIdOf(msg);
+                            if (id) {
+                                allMessageIds.push(id);
+                            }
+                        }
+
+                        // Newest message's Message-ID becomes In-Reply-To
+                        const newestMessageId = messageIdOf(ordered[ordered.length - 1]);
+
+                        if (newestMessageId) {
+                            validatedArgs.inReplyTo = newestMessageId;
+                        }
+                        if (allMessageIds.length > 0) {
+                            validatedArgs.references = allMessageIds.join(' ');
+                        }
+                    }
+                } catch (threadError: any) {
+                    console.warn(`Warning: Could not fetch thread ${validatedArgs.threadId} for header resolution: ${threadError.message}`);
+                    // Continue without threading headers - degraded but not broken
+                }
+            }
+        }
+
         async function handleEmailAction(action: "send" | "draft", validatedArgs: any) {
             let message: string;
 
             try {
-                // Auto-resolve threading headers when threadId is provided but inReplyTo is missing
-                if (validatedArgs.threadId && !validatedArgs.inReplyTo) {
-                    try {
-                        const threadResponse = await gmail.users.threads.get({
-                            userId: 'me',
-                            id: validatedArgs.threadId,
-                            format: 'metadata',
-                            metadataHeaders: ['Message-ID'],
-                        });
-
-                        // threads.get also returns unsent drafts. A reply anchored to one
-                        // has a parent nobody ever received, so leave them out.
-                        const threadMessages = (threadResponse.data.messages || [])
-                            .filter((msg) => !msg.labelIds?.includes('DRAFT'));
-                        if (threadMessages.length > 0) {
-                            // Order by internalDate, NOT by array position.
-                            //
-                            // The array Gmail returns is not reliably chronological, and the
-                            // previous code took threadMessages[length - 1] as the reply
-                            // parent. On a real thread that picked one of our OWN earlier
-                            // sent messages, and a draft anchored to a non-tail parent lists
-                            // in the Drafts panel but never renders inside the conversation.
-                            // That is the recurring "I see it in drafts, I click it, the
-                            // thread has no draft" symptom in
-                            // ArtyMcLabin/PersonalAssistant-ClaudeCode#208.
-                            //
-                            // Messages missing internalDate keep their original relative
-                            // position, so this degrades to the old behaviour rather than
-                            // shuffling anything unpredictably.
-                            const ordered = threadMessages
-                                .map((msg, idx) => ({ msg, idx }))
-                                .sort((a, b) => {
-                                    const da = Number(a.msg.internalDate ?? NaN);
-                                    const db = Number(b.msg.internalDate ?? NaN);
-                                    if (Number.isFinite(da) && Number.isFinite(db) && da !== db) {
-                                        return da - db;
-                                    }
-                                    return a.idx - b.idx;
-                                })
-                                .map((entry) => entry.msg);
-
-                            const messageIdOf = (msg: any): string | undefined =>
-                                (msg?.payload?.headers || []).find(
-                                    (h: any) => h.name?.toLowerCase() === 'message-id'
-                                )?.value ?? undefined;
-
-                            // References chain in chronological order
-                            const allMessageIds: string[] = [];
-                            for (const msg of ordered) {
-                                const id = messageIdOf(msg);
-                                if (id) {
-                                    allMessageIds.push(id);
-                                }
-                            }
-
-                            // Newest message's Message-ID becomes In-Reply-To
-                            const newestMessageId = messageIdOf(ordered[ordered.length - 1]);
-
-                            if (newestMessageId) {
-                                validatedArgs.inReplyTo = newestMessageId;
-                            }
-                            if (allMessageIds.length > 0) {
-                                validatedArgs.references = allMessageIds.join(' ');
-                            }
-                        }
-                    } catch (threadError: any) {
-                        console.warn(`Warning: Could not fetch thread ${validatedArgs.threadId} for header resolution: ${threadError.message}`);
-                        // Continue without threading headers - degraded but not broken
-                    }
-                }
+                await resolveThreadingHeaders(validatedArgs);
 
                 // Route attachment- or inline-image-bearing mail through the raw MIME builder
                 if (needsRawBuilder(validatedArgs)) {
@@ -1026,6 +1033,8 @@ async function main() {
                 case "update_draft": {
                     const validatedArgs = UpdateDraftSchema.parse(args);
                     const { draftId, ...messageArgs } = validatedArgs;
+
+                    await resolveThreadingHeaders(messageArgs);
 
                     // Build the new MIME message using the same helpers as draft_email/send_email
                     let message: string;
