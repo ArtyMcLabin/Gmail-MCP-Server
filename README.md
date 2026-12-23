@@ -1107,6 +1107,7 @@ The server includes efficient batch processing capabilities:
 1. **OAuth Keys Not Found**
    - Make sure `gcp-oauth.keys.json` is in either your current directory or `~/.gmail-mcp/`
    - Check file permissions
+   - Without the keys the server still starts and lists its tools (so MCP directories can introspect it), but every tool call returns an error naming the path it looked at. Place the keys, run `auth`, then restart the server
 
 2. **Invalid Credentials Format**
    - Ensure your OAuth keys file contains either `web` or `installed` credentials

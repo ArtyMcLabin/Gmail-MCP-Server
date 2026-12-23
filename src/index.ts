@@ -69,6 +69,8 @@ interface EmailContent {
 let oauth2Client: OAuth2Client;
 let authorizedScopes: string[] = DEFAULT_SCOPES;
 let callbackUrl: URL;
+/** Set when the server started without OAuth keys: it lists its tools, and every call returns this. */
+let missingKeysError: string | undefined;
 
 /**
  * Recursively extract email body content from MIME message parts
@@ -184,13 +186,16 @@ async function loadCredentials() {
 
         if (!fs.existsSync(OAUTH_PATH)) {
             if (process.argv[2] === 'auth') {
-                console.error('Error: OAuth keys file not found. Please place gcp-oauth.keys.json in current directory or', CONFIG_DIR);
+                console.error(`Error: OAuth keys file not found at ${OAUTH_PATH}. Save it there, or as gcp-oauth.keys.json in the current directory.`);
                 process.exit(1);
             }
             // Serve tools/list without credentials so clients and directories
-            // (e.g. Glama) can introspect the server. Gmail calls fail until the
-            // keys are placed and `auth` has been run.
-            console.error('Warning: OAuth keys file not found in', CONFIG_DIR, '- starting without Gmail access; tool calls will fail until you run auth.');
+            // (e.g. Glama) can introspect the server. Tool calls answer with
+            // missingKeysError until the keys are placed and `auth` has been run.
+            missingKeysError = `Gmail is not connected: OAuth keys file not found at ${OAUTH_PATH}. ` +
+                'Save your Google OAuth client keys there, run `npx @artymclabin/gmail-mcp auth` ' +
+                '(with the same GMAIL_* environment variables as this server, if you set any), then restart this MCP server.';
+            console.error(`Warning: ${missingKeysError}`);
             oauth2Client = new OAuth2Client();
             return;
         }
@@ -492,6 +497,10 @@ async function main() {
                     text: `Error: Tool "${name}" is not available. You may need to re-authenticate with additional scopes.`,
                 }],
             };
+        }
+
+        if (missingKeysError) {
+            return { isError: true, content: [{ type: "text", text: `Error: ${missingKeysError}` }] };
         }
 
         async function handleEmailAction(action: "send" | "draft", validatedArgs: any) {

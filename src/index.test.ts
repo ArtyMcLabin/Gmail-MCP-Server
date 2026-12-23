@@ -9,6 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { toolDefinitions } from './tools.js';
+import { DEFAULT_SCOPES, hasScope } from './scopes.js';
 
 const fake = vi.hoisted(() => ({
     transport: undefined as unknown,
@@ -75,6 +77,28 @@ afterEach(async () => {
     vi.restoreAllMocks();
     vi.resetAllMocks();
     fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe('starting without OAuth keys', () => {
+    it('lists the tools and names the keys path it looked at', async () => {
+        await startServer({ keys: false });
+
+        const { tools } = await client.listTools();
+        const expected = toolDefinitions.filter(tool => hasScope(DEFAULT_SCOPES, tool.scopes));
+        expect(tools.map(tool => tool.name)).toEqual(expected.map(tool => tool.name));
+        expect(vi.mocked(console.error).mock.calls.flat().join(' ')).toContain(path.join(tmp, 'keys.json'));
+    });
+
+    it('answers a tool call with an error that says how to fix it, without calling Gmail', async () => {
+        await startServer({ keys: false });
+
+        const result = await call('read_email', { messageId: 'm1' });
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain(path.join(tmp, 'keys.json'));
+        expect(result.text).toContain('gmail-mcp auth');
+        expect(result.text).toContain('restart');
+        expect(users.messages.get).not.toHaveBeenCalled();
+    });
 });
 
 describe('download_attachment references (#65)', () => {
