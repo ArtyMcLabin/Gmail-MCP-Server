@@ -124,6 +124,50 @@ describe('htmlBody in mail without attachments (#61)', () => {
     });
 });
 
+describe('display name in From (#58)', () => {
+    const fromHeader = (raw: string) => raw.split(/\r?\n\r?\n/)[0].match(/^From: .*(?:\r?\n[ \t].*)*/m)?.[0] ?? '';
+    const decoded = (value: string) => value
+        .replace(/\?=\s+=\?/g, '?==?')
+        .replace(/=\?UTF-8\?([BQ])\?(.*?)\?=/g, (_match, encoding, text) => encoding === 'B'
+            ? Buffer.from(text, 'base64').toString('utf8')
+            : decodeURIComponent(text.replace(/_/g, ' ').replace(/=/g, '%')));
+
+    it.each([
+        ['a plain name', 'Jane Doe <jane@example.com>', 'Jane Doe <jane@example.com>'],
+        ['accented letters', 'José Müller <jose@example.com>', 'José Müller <jose@example.com>'],
+        ['Hebrew letters', 'שלום עולם <shalom@example.com>', 'שלום עולם <shalom@example.com>'],
+        ['a long Hebrew name', `${'שלום עולם '.repeat(8)}<shalom@example.com>`, `${'שלום עולם '.repeat(8)}<shalom@example.com>`],
+        ['an unquoted comma', 'Doe, Jane <jane@example.com>', '"Doe, Jane" <jane@example.com>'],
+        ['a quoted comma', '"Doe, Jane" <jane@example.com>', '"Doe, Jane" <jane@example.com>'],
+        ['accents and an unquoted comma', 'Müller, José <jose@example.com>', 'Müller, José <jose@example.com>'],
+        ['a period', 'Acme Inc. <info@example.com>', '"Acme Inc." <info@example.com>'],
+        ['a colon and parentheses', 'Acme: Support (EU) <info@example.com>', '"Acme: Support (EU)" <info@example.com>'],
+        ['quotes inside', 'Jane "JD" Doe <jane@example.com>', '"Jane \\"JD\\" Doe" <jane@example.com>'],
+        ['a name that is already encoded', '=?UTF-8?B?Sm9zw6k=?= <jose@example.com>', 'José <jose@example.com>'],
+        ['no name', 'jane+tag@example.com', 'jane+tag@example.com'],
+    ])('is the same in both builders with %s', async (_case, from, expected) => {
+        const mail = { to: ['test@example.com'], subject: 'Sender', body: 'Hi', from };
+        const light = fromHeader(createEmailMessage(mail));
+
+        expect(light).toMatch(/^[\x20-\x7e\r\n]+$/);
+        expect(decoded(light)).toBe(`From: ${expected}`);
+        expect(fromHeader(await createEmailWithNodemailer(mail))).toBe(light);
+    });
+
+    it.each([createEmailMessage, createEmailWithNodemailer])('cannot inject a header or a second sender (%o)', async (build) => {
+        const raw = await build({
+            to: ['test@example.com'], subject: 'Sender', body: 'Hi',
+            from: '=?UTF-8?B?eCA8ZXZpbEBleGFtcGxlLmNvbT4=?=\r\nBcc: other@example.com <jane@example.com>',
+        });
+        expect(getHeader(raw, 'Bcc')).toBeNull();
+        expect(fromHeader(raw)).toMatch(/ <jane@example\.com>$/);
+    });
+
+    it('still lets Gmail pick the default sender when from is omitted', () => {
+        expect(fromHeader(createEmailMessage({ to: ['test@example.com'], subject: 'Sender', body: 'Hi' }))).toBe('From: me');
+    });
+});
+
 describe('Source verification', () => {
     it('handleEmailAction auto-resolves threading headers', () => {
         const source = fs.readFileSync(path.join(srcDir, 'index.ts'), 'utf-8');

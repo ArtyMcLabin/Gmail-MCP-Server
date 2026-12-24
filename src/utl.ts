@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { lookup as mimeLookup } from 'mime-types';
 import nodemailer from 'nodemailer';
+import MimeNode from 'nodemailer/lib/mime-node';
 
 /**
  * Upper bound on the decoded size of a base64 `content` inline image. Rejecting
@@ -55,6 +56,39 @@ function normalizeMessageIds(value: string | undefined): string {
         .join(' ');
 }
 
+/**
+ * Split `Display Name <address>` for nodemailer, which quotes or encodes the
+ * name and leaves the address alone. A From header has one sender, so a comma
+ * or colon in the name is part of the name, not the start of another address.
+ * Anything without a name is returned as given.
+ */
+function parseSender(from: string): string | { name: string; address: string } {
+    const value = sanitizeHeaderValue(from);
+    const match = value.match(/^([^<>]+)<([^<>]+)>\s*$/);
+    if (!match) return value;
+
+    const name = match[1].trim()
+        .replace(/^"(.*)"$/, (_quoted, inner) => inner.replace(/\\(.)/g, '$1'))
+        // Callers that already encoded the name themselves must not be encoded twice.
+        .replace(/\?=\s+=\?/g, '?==?')
+        .replace(/=\?UTF-8\?([BQ])\?([^?]*)\?=/gi, (_word, encoding, text) => encoding.toUpperCase() === 'B'
+            ? Buffer.from(text, 'base64').toString('utf8')
+            : Buffer.from(
+                text.replace(/_/g, ' ').replace(/=([0-9A-F]{2})/gi, (_hex: string, code: string) => String.fromCharCode(parseInt(code, 16))),
+                'latin1',
+            ).toString('utf8'));
+    return { name: sanitizeHeaderValue(name), address: match[2].trim() };
+}
+
+/** The From header line exactly as the attachment builder writes it. */
+function buildFromHeader(from: string | undefined): string {
+    // Without an address Gmail fills in the account's default sender.
+    if (!from || from === 'me') return 'From: me';
+    // The typings only know string values; nodemailer also takes address objects.
+    const headers = new MimeNode('text/plain').setHeader('From', parseSender(from) as string).buildHeaders();
+    return headers.match(/^From: .*(?:\r\n[ \t].*)*/m)?.[0] ?? 'From: me';
+}
+
 export function createEmailMessage(validatedArgs: any): string {
     const encodedSubject = encodeEmailHeader(sanitizeHeaderValue(validatedArgs.subject));
     // Determine content type based on available content and explicit mimeType
@@ -78,7 +112,6 @@ export function createEmailMessage(validatedArgs: any): string {
     });
 
     // Sanitize all user-supplied header values to prevent CRLF injection
-    const from = sanitizeHeaderValue(validatedArgs.from || 'me');
     const to = (validatedArgs.to as string[]).map(sanitizeHeaderValue).join(', ');
     const cc = validatedArgs.cc ? (validatedArgs.cc as string[]).map(sanitizeHeaderValue).join(', ') : '';
     const bcc = validatedArgs.bcc ? (validatedArgs.bcc as string[]).map(sanitizeHeaderValue).join(', ') : '';
@@ -87,7 +120,7 @@ export function createEmailMessage(validatedArgs: any): string {
 
     // Common email headers
     const emailParts = [
-        `From: ${from}`,
+        buildFromHeader(validatedArgs.from),
         `To: ${to}`,
         cc ? `Cc: ${cc}` : '',
         bcc ? `Bcc: ${bcc}` : '',
@@ -233,7 +266,7 @@ export async function createEmailWithNodemailer(validatedArgs: any): Promise<str
     }
 
     const mailOptions = {
-        from: validatedArgs.from || 'me', // Gmail API uses default send-as if 'me', or specified alias
+        from: parseSender(validatedArgs.from || 'me'), // Gmail API uses default send-as if 'me', or specified alias
         to: validatedArgs.to.join(', '),
         cc: validatedArgs.cc?.join(', '),
         bcc: validatedArgs.bcc?.join(', '),
