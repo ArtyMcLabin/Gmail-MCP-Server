@@ -508,7 +508,7 @@ Attachments (2):
 ```json
 {
   "messageId": "182ab45cd67ef",
-  "attachmentId": "ANGjdJ9fkTs-i3GCQo5o97f_itG...",
+  "attachmentId": "document.pdf",
   "savePath": "/path/to/downloads",
   "filename": "downloaded_document.pdf"
 }
@@ -516,23 +516,14 @@ Attachments (2):
 
 Parameters:
 - `messageId`: The ID of the email containing the attachment
-- `attachmentId`: The attachment reference. Accepts one of:
-  - the attachment ID (shown in enhanced email display)
-  - the attachment filename (case-insensitive), e.g. `invoice.pdf`
-  - the 1-based position in the message's attachment list, e.g. `1`
+- `attachmentId`: Which attachment to download. One of:
+  - its filename, ignoring case (e.g. `document.pdf`)
+  - its 1-based position in the message's attachment list (e.g. `2`)
+  - the attachment ID shown by `read_email`. IDs can run to 400+ characters, so the filename or position is easier to pass on
 
-  Since Gmail attachment IDs for larger attachments are 400+ characters and error-prone to copy between tool calls, the filename or index form is recommended.
-  If the reference matches nothing, the tool lists the available attachments.
+  A filename that several attachments share is rejected with the numbered list, so you can pick one by position. If Gmail rejects a reference that matched nothing, the error lists the available attachments
 - `savePath`: Directory to save the file (optional, defaults to current directory)
 - `filename`: Custom filename (optional, uses original filename if not provided)
-
-```json
-{
-  "messageId": "182ab45cd67ef",
-  "attachmentId": "invoice.pdf",
-  "savePath": "/path/to/downloads"
-}
-```
 
 ### 5. Search Emails (`search_emails`)
 Searches for emails using Gmail search syntax.

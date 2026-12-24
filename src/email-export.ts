@@ -177,29 +177,38 @@ export function emailToHtml(emailContent: { text: string; html: string }): strin
     return emailContent.html;
 }
 
-/**
- * Resolve an attachment reference to an actual attachment.
- *
- * Accepts the raw Gmail attachment ID, the attachment filename
- * (case-insensitive), or a 1-based index into the attachment list.
- * Gmail attachment IDs for larger attachments are ~400+ characters and
- * error-prone to copy between tool calls, so filename and index make
- * download_attachment usable without handling those tokens.
- */
-export function resolveAttachment<T extends { id: string; filename: string }>(
-    attachments: T[],
-    ref: string
-): T | undefined {
-    if (!ref || attachments.length === 0) return undefined;
+/** Numbered attachment list for error messages, in the order read_email shows them. */
+export function listAttachments(attachments: EmailAttachment[]): string {
+    return attachments
+        .map((a, i) => `${i + 1}: ${a.filename === `attachment-${a.id}` ? `(unnamed ${a.mimeType})` : a.filename}`)
+        .join(", ") || "none";
+}
 
-    const byId = attachments.find(a => a.id === ref);
+/**
+ * Find the attachment a caller means by an id, a filename (case-insensitive
+ * unless two names differ only in case), or a 1-based position in the message.
+ *
+ * Returns undefined when nothing matches. That does not make the reference
+ * wrong: Gmail issues new attachment ids on every fetch, so an id from an
+ * earlier read_email is valid without being in this list.
+ *
+ * Throws when a filename or number fits several attachments.
+ */
+export function resolveAttachment(attachments: EmailAttachment[], ref: string): EmailAttachment | undefined {
+    const byId = attachments.find((a) => a.id === ref);
     if (byId) return byId;
 
-    if (/^\d+$/.test(ref)) {
-        const idx = Number(ref);
-        if (idx >= 1 && idx <= attachments.length) return attachments[idx - 1];
-    }
+    const exact = attachments.filter((a) => a.filename === ref);
+    const matches = new Set(
+        exact.length > 0 ? exact : attachments.filter((a) => a.filename.toLowerCase() === ref.toLowerCase())
+    );
+    const byPosition = /^\d+$/.test(ref) ? attachments[Number(ref) - 1] : undefined;
+    if (byPosition) matches.add(byPosition);
 
-    const lower = ref.toLowerCase();
-    return attachments.find(a => a.filename === ref || a.filename.toLowerCase() === lower);
+    if (matches.size > 1) {
+        throw new Error(
+            `"${ref}" matches several attachments. Use the attachment ID, or a position that is not also a filename: ${listAttachments(attachments)}`
+        );
+    }
+    return [...matches][0];
 }
