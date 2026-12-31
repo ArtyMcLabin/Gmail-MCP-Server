@@ -1,8 +1,8 @@
 name: Publish release
 
 # Publishes @artymclabin/gmail-mcp everywhere when a v* tag is pushed:
-# npm -> official MCP Registry (OIDC) -> Smithery (.mcpb bundle).
-# Secrets: SMITHERY_API_KEY. (npm needs none - see below.)
+# npm -> official MCP Registry. Both use OIDC, so no secrets are needed.
+# (Smithery was dropped 2026-12-31: it shut its publishing API on 2026-10-31.)
 #
 # 🚨 THE npm JOB NO LONGER USES A TOKEN (2026-08-12). It published with
 # NODE_AUTH_TOKEN: secrets.NPM_TOKEN, a long-lived credential that could publish
@@ -55,33 +55,3 @@ jobs:
         run: ./mcp-publisher login github-oidc
       - name: Publish to MCP Registry
         run: ./mcp-publisher publish
-
-  smithery:
-    needs: npm
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run build
-      - name: Assemble .mcpb bundle
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          mkdir bundle
-          cp -r dist package.json package-lock.json README.md LICENSE bundle/
-          jq --arg v "$VERSION" '.version = $v' mcpb-manifest.json > bundle/manifest.json
-          # npm ci from the lockfile: deterministic, and avoids the npm 10 resolver crash
-          # ("Cannot read properties of null (reading 'edgesOut')") a lockless install hits.
-          cd bundle && npm ci --omit=dev --ignore-scripts
-      - name: Pack bundle
-        run: |
-          npx --yes @anthropic-ai/mcpb validate bundle/manifest.json
-          npx --yes @anthropic-ai/mcpb pack bundle gmail-mcp.mcpb
-      - name: Publish to Smithery
-        run: |
-          npm install -g smithery@latest
-          smithery mcp publish ./gmail-mcp.mcpb -n rawceo/gmail-mcp
-        env:
-          SMITHERY_API_KEY: ${{ secrets.SMITHERY_API_KEY }}
