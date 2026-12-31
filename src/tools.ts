@@ -1,7 +1,24 @@
 import { z } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
 
 // Schema definitions
+
+// `from` and `to` descriptions, shared by send_email, draft_email, update_draft
+// and forward_email. They differ on purpose: a bare `from` address is sent with
+// no display name (Gmail does not fill in the alias's name), while `to` goes
+// through validateEmail(), which rejects anything containing whitespace.
+const FROM_DESCRIPTION =
+  "Sender, as `email` or `Display Name <email>` (e.g. `Jane Doe <jane@example.com>`). " +
+  "Quote the name if it contains a comma or period: `\"Doe, Jane\" <jane@example.com>`. " +
+  "The address must be a configured send-as alias in Gmail settings. " +
+  "A bare address is sent with no display name, so pass the name to show one. " +
+  "Defaults to the account's default send-as address.";
+
+const TO_DESCRIPTION =
+  "Recipient email addresses, bare only (e.g. `jane@example.com`). " +
+  "Unlike `from`, `Display Name <email>` is rejected here.";
+
+const HTML_BODY_DESCRIPTION =
+  "HTML version of the body. When set, the message carries both versions (multipart/alternative), with `body` as the plain-text one.";
 
 // Inline image embedded in an HTML body and referenced via a cid: URL.
 // Exactly one of `path` / `content` must be set; `contentType` is required with `content`.
@@ -21,17 +38,30 @@ export const InlineImageSchema = z.object({
     message: "`contentType` is required when an inline image uses `content`",
   });
 
+// Gmail's own message ids are 64-bit numbers in hex (15-16 digits). In an
+// In-Reply-To header one matches no message, so the reply loses its thread.
+const GMAIL_INTERNAL_ID = /^\s*(?:<|&lt;)?[0-9a-f]{15,16}(?:>|&gt;)?\s*$/i;
+
+const InReplyToSchema = z.string().optional()
+  .refine(value => !value || !GMAIL_INTERNAL_ID.test(value), {
+    message: "inReplyTo must be the Message-ID header of the message (like <abc123@mail.example.com>, shown by read_email), " +
+      "not Gmail's internal message id. To reply to the newest message in a thread, leave it out and pass threadId.",
+  })
+  .describe("Message-ID header of the message being replied to, e.g. `<abc123@mail.example.com>` (the `Message-ID:` line of read_email). " +
+    "Not Gmail's internal message id, which is rejected. " +
+    "Leave it out to reply to the newest message of `threadId`.");
+
 export const SendEmailSchema = z.object({
-  to: z.array(z.string()).describe("List of recipient email addresses"),
+  to: z.array(z.string()).describe(TO_DESCRIPTION),
   subject: z.string().describe("Email subject"),
   body: z.string().describe("Email body content (used for text/plain or when htmlBody not provided)"),
-  from: z.string().optional().describe("Sender email address (must be a configured send-as alias in Gmail settings). Defaults to account's default send-as address if not specified."),
-  htmlBody: z.string().optional().describe("HTML version of the email body"),
-  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type"),
+  from: z.string().optional().describe(FROM_DESCRIPTION),
+  htmlBody: z.string().optional().describe(HTML_BODY_DESCRIPTION),
+  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type. Not needed with htmlBody."),
   cc: z.array(z.string()).optional().describe("List of CC recipients"),
   bcc: z.array(z.string()).optional().describe("List of BCC recipients"),
   threadId: z.string().optional().describe("Thread ID to reply to"),
-  inReplyTo: z.string().optional().describe("Message ID being replied to"),
+  inReplyTo: InReplyToSchema,
   attachments: z.array(z.string()).optional().describe("List of file paths to attach to the email"),
   inlineImages: z.array(InlineImageSchema).optional().describe("Images embedded inline in the HTML body, each referenced from htmlBody as <img src=\"cid:CID\">. Requires htmlBody to be set."),
 });
@@ -65,18 +95,23 @@ export const DeleteDraftSchema = z.object({
   draftId: z.string().describe("ID of the draft to delete"),
 });
 
+export const ListDraftsSchema = z.object({
+  maxResults: z.number().int().min(1).max(100).optional().default(50).describe("Maximum number of drafts to return (1-100, default: 50)"),
+  query: z.string().optional().describe("Gmail search query to filter drafts (e.g., 'subject:invoice'). Omit to list all drafts."),
+});
+
 export const UpdateDraftSchema = z.object({
   draftId: z.string().describe("ID of the draft to update"),
-  to: z.array(z.string()).describe("List of recipient email addresses"),
+  to: z.array(z.string()).describe(TO_DESCRIPTION),
   subject: z.string().describe("Email subject"),
   body: z.string().describe("Email body content (used for text/plain or when htmlBody not provided)"),
-  from: z.string().optional().describe("Sender email address (must be a configured send-as alias in Gmail settings). Defaults to account's default send-as address if not specified."),
-  htmlBody: z.string().optional().describe("HTML version of the email body"),
-  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type"),
+  from: z.string().optional().describe(FROM_DESCRIPTION),
+  htmlBody: z.string().optional().describe(HTML_BODY_DESCRIPTION),
+  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type. Not needed with htmlBody."),
   cc: z.array(z.string()).optional().describe("List of CC recipients"),
   bcc: z.array(z.string()).optional().describe("List of BCC recipients"),
   threadId: z.string().optional().describe("Thread ID to reply to"),
-  inReplyTo: z.string().optional().describe("Message ID being replied to"),
+  inReplyTo: InReplyToSchema,
   attachments: z.array(z.string()).optional().describe("List of file paths to attach to the email"),
   inlineImages: z.array(InlineImageSchema).optional().describe("Images embedded inline in the HTML body, each referenced from htmlBody as <img src=\"cid:CID\">. Requires htmlBody to be set."),
 });
@@ -173,7 +208,7 @@ export const CreateFilterFromTemplateSchema = z.object({
 
 export const DownloadAttachmentSchema = z.object({
   messageId: z.string().describe("ID of the email message containing the attachment"),
-  attachmentId: z.string().describe("ID of the attachment to download"),
+  attachmentId: z.string().describe("Which attachment to download: its filename (case-insensitive), its 1-based position in the message's attachment list, or its attachment ID. Prefer the filename or position: IDs run to 400+ characters and are easy to miscopy."),
   filename: z.string().optional().describe("Filename to save the attachment as (if not provided, uses original filename)"),
   savePath: z.string().optional().describe("Directory path to save the attachment (defaults to current directory)"),
 });
@@ -212,10 +247,22 @@ export const GetInboxWithThreadsSchema = z.object({
 export const ReplyAllSchema = z.object({
   messageId: z.string().describe("ID of the email message to reply to"),
   body: z.string().describe("Reply body content (used for text/plain or when htmlBody not provided)"),
-  htmlBody: z.string().optional().describe("HTML version of the reply body"),
-  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type"),
+  htmlBody: z.string().optional().describe(HTML_BODY_DESCRIPTION),
+  mimeType: z.enum(['text/plain', 'text/html', 'multipart/alternative']).optional().default('text/plain').describe("Email content type. Not needed with htmlBody."),
   attachments: z.array(z.string()).optional().describe("List of file paths to attach to the reply"),
   inlineImages: z.array(InlineImageSchema).optional().describe("Images embedded inline in the HTML body, each referenced from htmlBody as <img src=\"cid:CID\">. Requires htmlBody to be set."),
+});
+
+// Forward schema - fetches the original email and re-sends it to new recipients
+export const ForwardEmailSchema = z.object({
+  messageId: z.string().describe("ID of the email message to forward"),
+  to: z.array(z.string()).describe(TO_DESCRIPTION),
+  cc: z.array(z.string()).optional().describe("List of CC recipients"),
+  bcc: z.array(z.string()).optional().describe("List of BCC recipients"),
+  from: z.string().optional().describe(FROM_DESCRIPTION),
+  body: z.string().optional().describe("Optional note placed above the quoted original message"),
+  htmlBody: z.string().optional().describe("HTML version of the optional note. Only used when the original message has an HTML body."),
+  includeAttachments: z.boolean().optional().default(true).describe("Carry the original message's attachments and inline images over to the forwarded copy"),
 });
 
 // Tool definition type
@@ -332,6 +379,13 @@ export const toolDefinitions: ToolDefinition[] = [
     schema: UpdateDraftSchema,
     scopes: ["gmail.modify", "gmail.compose"],
     annotations: { title: "Update Draft", destructiveHint: false },
+  },
+  {
+    name: "list_drafts",
+    description: "Lists existing drafts, returning each draft's draft ID plus the subject, To and snippet of its message. Use this to find the draftId required by send_draft, delete_draft and update_draft for drafts that were not created in the current session.",
+    schema: ListDraftsSchema,
+    scopes: ["gmail.readonly", "gmail.modify", "gmail.compose"],
+    annotations: { title: "List Drafts", readOnlyHint: true },
   },
   {
     name: "modify_email",
@@ -458,6 +512,15 @@ export const toolDefinitions: ToolDefinition[] = [
     scopes: ["gmail.modify", "gmail.compose", "gmail.send"],
     annotations: { title: "Reply All", destructiveHint: false },
   },
+
+  // Forward operation
+  {
+    name: "forward_email",
+    description: "Forwards an existing email to new recipients. Fetches the original message, prepends the standard 'Forwarded message' header block, and carries attachments and inline images over by default.",
+    schema: ForwardEmailSchema,
+    scopes: ["gmail.modify", "gmail.compose", "gmail.send"],
+    annotations: { title: "Forward Email", destructiveHint: false },
+  },
 ];
 
 // Convert tool definitions to MCP tool format
@@ -465,9 +528,16 @@ export function toMcpTools(tools: ToolDefinition[]) {
   return tools.map(tool => ({
     name: tool.name,
     description: tool.description,
-    // zod-to-json-schema >=3.25 types its param from "zod/v3"; comparing that to
-    // our "zod" ZodType recurses until tsc gives up (TS2589). Same runtime class.
-    inputSchema: zodToJsonSchema(tool.schema as unknown as Parameters<typeof zodToJsonSchema>[0]),
+    // Describe request inputs while preserving the advertised closed object contract.
+    inputSchema: z.toJSONSchema(tool.schema, {
+      target: "draft-07",
+      io: "input",
+      override: ({ zodSchema, jsonSchema }) => {
+        if (zodSchema instanceof z.ZodObject) {
+          jsonSchema.additionalProperties = false;
+        }
+      },
+    }),
     annotations: tool.annotations,
   }));
 }

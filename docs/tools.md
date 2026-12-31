@@ -44,7 +44,7 @@ HTML Email Example:
 }
 ```
 
-Multipart Email Example (HTML + Plain Text):
+Multipart Email Example (HTML + Plain Text). Any message with an `htmlBody` is sent this way, so `mimeType` can be left out:
 ```json
 {
   "to": ["recipient@example.com"],
@@ -84,6 +84,8 @@ Creates a draft email without sending it. **Also supports attachments**.
 }
 ```
 
+**Replying in an existing conversation** (also `send_email` and `update_draft`): pass its `threadId`. The server sets `In-Reply-To` and `References` from the newest message in the thread, ignoring unsent drafts. To answer an earlier message instead, also pass `inReplyTo`: the `Message-ID:` header that `read_email` shows, like `<abc123@mail.example.com>`. Gmail's internal message id (`messageId` in the other tools) is rejected there, because no mail client can thread by it.
+
 ## 3. Read Email (`read_email`)
 Retrieves the content of a specific email by its ID. **Now shows enhanced attachment information**.
 
@@ -114,7 +116,7 @@ Attachments (2):
 ```json
 {
   "messageId": "182ab45cd67ef",
-  "attachmentId": "ANGjdJ9fkTs-i3GCQo5o97f_itG...",
+  "attachmentId": "document.pdf",
   "savePath": "/path/to/downloads",
   "filename": "downloaded_document.pdf"
 }
@@ -122,7 +124,12 @@ Attachments (2):
 
 Parameters:
 - `messageId`: The ID of the email containing the attachment
-- `attachmentId`: The attachment ID (shown in enhanced email display)
+- `attachmentId`: Which attachment to download. One of:
+  - its filename, ignoring case (e.g. `document.pdf`)
+  - its 1-based position in the message's attachment list (e.g. `2`)
+  - the attachment ID shown by `read_email`. IDs can run to 400+ characters, so the filename or position is easier to pass on
+
+  A filename that several attachments share is rejected with the numbered list, so you can pick one by position. If Gmail rejects a reference that matched nothing, the error lists the available attachments
 - `savePath`: Directory to save the file (optional, defaults to current directory)
 - `filename`: Custom filename (optional, uses original filename if not provided)
 
@@ -315,8 +322,8 @@ Replies to all recipients of an email. Automatically fetches the original email 
 Parameters:
 - `messageId` (required): ID of the email to reply to
 - `body` (required): Reply body (plain text, or fallback when using multipart)
-- `htmlBody` (optional): HTML version of the reply body
-- `mimeType` (optional): `text/plain` (default), `text/html`, or `multipart/alternative`
+- `htmlBody` (optional): HTML version of the reply body, sent next to the plain-text `body`
+- `mimeType` (optional): `text/plain` (default), `text/html`, or `multipart/alternative`. Not needed with `htmlBody`
 - `attachments` (optional): Array of file paths to attach
 
 ## 21. Modify Thread (`modify_thread`)
@@ -383,9 +390,20 @@ Discards an abandoned draft via `users.drafts.delete`.
 }
 ```
 
+## 27. List Drafts (`list_drafts`)
+Lists existing drafts via `users.drafts.list` and returns each draft's `draftId` alongside its `messageId`, `threadId`, `subject`, `to` and `snippet`. Because `drafts.list` returns only draft/message IDs, each draft is fetched with `users.drafts.get` (`format: 'metadata'`) to populate those fields. This is how you obtain the `draftId` required by `send_draft`, `update_draft` and `delete_draft` for drafts that were **not** created in the current session (e.g. drafts written in the Gmail UI or a previous run). Accepts an optional `maxResults` (default 50) and an optional Gmail `query` to filter drafts.
+
+```json
+{
+  "maxResults": 20,
+  "query": "subject:invoice"
+}
+```
+
 ### Canonical draft lifecycle
 
 ```
+list_drafts()                  // discover draftIds not created this session
 draft_email(...) → draftId
   ↓ (user wants changes)
 update_draft(draftId, ...)   // mutate in place, same ID
@@ -394,6 +412,46 @@ send_draft(draftId)          // atomic send + draft removal
 ```
 
 Or abort: `delete_draft(draftId)`.
+
+## 28. Forward Email (`forward_email`)
+Forwards an existing email to new recipients. Fetches the original message, prepends the standard `---------- Forwarded message ----------` header block, and carries attachments and inline images over by default.
+
+**How it works:**
+1. Fetches the original email by `messageId`
+2. Prefixes the subject with `Fwd:` (skipped when it already starts with `Fwd:` or `Fw:`, so chained forwards don't stack)
+3. Quotes the original From/Date/Subject/To/Cc above the original body
+4. Re-attaches every attachment part; inline images keep their `Content-ID` so `cid:` references in the quoted HTML still resolve
+5. Sends via the existing `send_email` pipeline
+
+A forward starts a new conversation rather than appending to the original thread, so no `threadId` or `In-Reply-To` is set.
+
+```json
+{
+  "messageId": "182ab45cd67ef",
+  "to": ["colleague@example.com"],
+  "body": "FYI - the invoice we discussed."
+}
+```
+
+**Without attachments** (useful when the original carries a large payload):
+```json
+{
+  "messageId": "182ab45cd67ef",
+  "to": ["colleague@example.com"],
+  "includeAttachments": false
+}
+```
+
+Parameters:
+- `messageId` (required): ID of the email to forward
+- `to` (required): List of recipient email addresses
+- `cc`, `bcc` (optional): Additional recipients
+- `from` (optional): Send-as alias
+- `body` (optional): Note placed above the quoted original
+- `htmlBody` (optional): HTML version of that note; only used when the original has an HTML body
+- `includeAttachments` (optional, default `true`): Carry the original's attachments and inline images over
+
+Attachments are buffered in memory while the message is assembled, so the combined size is capped at 25 MB (Gmail's own send ceiling). Above that the tool fails with a clear error rather than an opaque API rejection; use `includeAttachments: false` to forward the text alone.
 
 ## Advanced Features
 

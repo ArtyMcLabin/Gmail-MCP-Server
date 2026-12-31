@@ -2,6 +2,8 @@
 
 [Back to README](../README.md)
 
+Requires Node.js 20 or later.
+
 ## Installing from npm (recommended)
 
 ```bash
@@ -211,7 +213,8 @@ The server automatically filters available tools based on your authorized scopes
 |-------|---------------------|
 | `read_email`, `search_emails`, `download_attachment` | `gmail.readonly` or `gmail.modify` |
 | `list_email_labels` | `gmail.readonly`, `gmail.modify`, or `gmail.labels` |
-| `send_email`, `draft_email`, `reply_all`, `send_draft` | `gmail.modify`, `gmail.compose`, or `gmail.send` |
+| `list_drafts` | `gmail.readonly`, `gmail.modify`, or `gmail.compose` |
+| `send_email`, `draft_email`, `reply_all`, `forward_email`, `send_draft` | `gmail.modify`, `gmail.compose`, or `gmail.send` |
 | `delete_draft`, `update_draft` | `gmail.modify` or `gmail.compose` |
 | `modify_email`, `batch_modify_emails`, `modify_thread`, `report_phishing`, `batch_report_phishing` | `gmail.modify` |
 | `delete_email`, `batch_delete_emails` | `gmail.full` (`https://mail.google.com/`) |

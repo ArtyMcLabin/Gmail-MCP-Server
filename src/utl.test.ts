@@ -5,7 +5,7 @@
  * 1. createEmailMessage uses separate `references` field when provided
  * 2. createEmailMessage falls back to `inReplyTo` for References when no `references` field
  * 3. No References/In-Reply-To headers on new emails
- * 4. Source verification: createEmailWithNodemailer uses references field
+ * 4. Both builders write every Message-ID as <id>
  * 5. Source verification: handleEmailAction auto-resolves threading headers
  * 6. Source verification: read_email returns Message-ID
  */
@@ -14,7 +14,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createEmailMessage } from './utl.js';
+import { createEmailMessage, createEmailWithNodemailer } from './utl.js';
 
 // Resolve src directory
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -69,12 +69,106 @@ describe('Email threading headers', () => {
     });
 });
 
-describe('Source verification', () => {
-    it('createEmailWithNodemailer uses references field with inReplyTo fallback', () => {
-        const source = fs.readFileSync(path.join(srcDir, 'utl.ts'), 'utf-8');
-        expect(source).toContain('references: validatedArgs.references || validatedArgs.inReplyTo');
+describe.each([
+    ['createEmailMessage', async (args: any) => createEmailMessage(args)],
+    ['createEmailWithNodemailer', createEmailWithNodemailer],
+])('Message-ID form written by %s', (_name, build) => {
+    const mail = { to: ['test@example.com'], subject: 'Re: Ids', body: 'Reply body' };
+
+    it.each([
+        ['in angle brackets', '<a@example.com>'],
+        ['without angle brackets', 'a@example.com'],
+        ['surrounded by whitespace', ' <a@example.com>\r\n'],
+        ['with HTML-escaped angle brackets', '&lt;a@example.com&gt;'],
+    ])('writes an id given %s as <id>', async (_form, inReplyTo) => {
+        const raw = await build({ ...mail, inReplyTo });
+        expect(getHeader(raw, 'In-Reply-To')).toBe('<a@example.com>');
+        expect(getHeader(raw, 'References')).toBe('<a@example.com>');
     });
 
+    it('normalises every id in references', async () => {
+        const raw = await build({
+            ...mail,
+            inReplyTo: '<c@example.com>',
+            references: '<a@example.com>\r\n b@example.com &lt;c@example.com&gt;',
+        });
+        expect(getHeader(raw, 'References')).toBe('<a@example.com> <b@example.com> <c@example.com>');
+    });
+
+    it('leaves an id alone when its brackets are not escaped', async () => {
+        const raw = await build({ ...mail, inReplyTo: '<a&amp;b@example.com>' });
+        expect(getHeader(raw, 'In-Reply-To')).toBe('<a&amp;b@example.com>');
+    });
+
+    it('cannot inject another header', async () => {
+        const raw = await build({ ...mail, inReplyTo: '<a@example.com>\r\nBcc: other@example.com' });
+        expect(getHeader(raw, 'Bcc')).toBeNull();
+    });
+});
+
+describe('htmlBody in mail without attachments (#61)', () => {
+    const mail = { to: ['test@example.com'], subject: 'Html', body: 'plain words', htmlBody: '<p>html words</p>' };
+
+    it.each([undefined, 'text/plain', 'text/html', 'multipart/alternative'])(
+        'sends both the plain-text and the HTML part when mimeType is %s', (mimeType) => {
+            const raw = createEmailMessage({ ...mail, mimeType });
+            expect(getHeader(raw, 'Content-Type')).toContain('multipart/alternative');
+            expect(raw).toContain('plain words');
+            expect(raw).toContain('<p>html words</p>');
+        },
+    );
+
+    it('stays plain text without an htmlBody', () => {
+        const raw = createEmailMessage({ ...mail, htmlBody: undefined });
+        expect(getHeader(raw, 'Content-Type')).toBe('text/plain; charset=UTF-8');
+    });
+});
+
+describe('display name in From (#58)', () => {
+    const fromHeader = (raw: string) => raw.split(/\r?\n\r?\n/)[0].match(/^From: .*(?:\r?\n[ \t].*)*/m)?.[0] ?? '';
+    const decoded = (value: string) => value
+        .replace(/\?=\s+=\?/g, '?==?')
+        .replace(/=\?UTF-8\?([BQ])\?(.*?)\?=/g, (_match, encoding, text) => encoding === 'B'
+            ? Buffer.from(text, 'base64').toString('utf8')
+            : decodeURIComponent(text.replace(/_/g, ' ').replace(/=/g, '%')));
+
+    it.each([
+        ['a plain name', 'Jane Doe <jane@example.com>', 'Jane Doe <jane@example.com>'],
+        ['accented letters', 'José Müller <jose@example.com>', 'José Müller <jose@example.com>'],
+        ['Hebrew letters', 'שלום עולם <shalom@example.com>', 'שלום עולם <shalom@example.com>'],
+        ['a long Hebrew name', `${'שלום עולם '.repeat(8)}<shalom@example.com>`, `${'שלום עולם '.repeat(8)}<shalom@example.com>`],
+        ['an unquoted comma', 'Doe, Jane <jane@example.com>', '"Doe, Jane" <jane@example.com>'],
+        ['a quoted comma', '"Doe, Jane" <jane@example.com>', '"Doe, Jane" <jane@example.com>'],
+        ['accents and an unquoted comma', 'Müller, José <jose@example.com>', 'Müller, José <jose@example.com>'],
+        ['a period', 'Acme Inc. <info@example.com>', '"Acme Inc." <info@example.com>'],
+        ['a colon and parentheses', 'Acme: Support (EU) <info@example.com>', '"Acme: Support (EU)" <info@example.com>'],
+        ['quotes inside', 'Jane "JD" Doe <jane@example.com>', '"Jane \\"JD\\" Doe" <jane@example.com>'],
+        ['a name that is already encoded', '=?UTF-8?B?Sm9zw6k=?= <jose@example.com>', 'José <jose@example.com>'],
+        ['no name', 'jane+tag@example.com', 'jane+tag@example.com'],
+    ])('is the same in both builders with %s', async (_case, from, expected) => {
+        const mail = { to: ['test@example.com'], subject: 'Sender', body: 'Hi', from };
+        const light = fromHeader(createEmailMessage(mail));
+
+        expect(light).toMatch(/^[\x20-\x7e\r\n]+$/);
+        expect(decoded(light)).toBe(`From: ${expected}`);
+        expect(fromHeader(await createEmailWithNodemailer(mail))).toBe(light);
+    });
+
+    it.each([createEmailMessage, createEmailWithNodemailer])('cannot inject a header or a second sender (%o)', async (build) => {
+        const raw = await build({
+            to: ['test@example.com'], subject: 'Sender', body: 'Hi',
+            from: '=?UTF-8?B?eCA8ZXZpbEBleGFtcGxlLmNvbT4=?=\r\nBcc: other@example.com <jane@example.com>',
+        });
+        expect(getHeader(raw, 'Bcc')).toBeNull();
+        expect(fromHeader(raw)).toMatch(/ <jane@example\.com>$/);
+    });
+
+    it('still lets Gmail pick the default sender when from is omitted', () => {
+        expect(fromHeader(createEmailMessage({ to: ['test@example.com'], subject: 'Sender', body: 'Hi' }))).toBe('From: me');
+    });
+});
+
+describe('Source verification', () => {
     it('handleEmailAction auto-resolves threading headers', () => {
         const source = fs.readFileSync(path.join(srcDir, 'index.ts'), 'utf-8');
         expect(source).toContain('validatedArgs.threadId && !validatedArgs.inReplyTo');
@@ -84,8 +178,7 @@ describe('Source verification', () => {
     });
 
     it('auto-resolve picks the reply parent by internalDate, not by array position', () => {
-        // Regression guard for ArtyMcLabin/PersonalAssistant-ClaudeCode#208: the
-        // reply parent used to be threadMessages[length - 1]. Gmail does not
+        // Regression guard: the reply parent used to be threadMessages[length - 1]. Gmail does not
         // guarantee that array is chronological, and anchoring a draft to a
         // non-newest parent makes it list in Drafts without ever rendering
         // inside the conversation.

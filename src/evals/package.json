@@ -1,0 +1,14 @@
+{
+  "name": "gmail-mcp-evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@ai-sdk/openai": "^1.3.24",
+    "mcp-evals": "^1.0.18",
+    "zod": "3.25.76"
+  },
+  "scripts": {
+    "eval": "cd ../.. && mcp-eval src/evals/evals.ts src/index.ts"
+  }
+}

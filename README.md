@@ -20,7 +20,7 @@ Also on the [official MCP Registry](https://registry.modelcontextprotocol.io) (`
 
 ## Highlights
 
-- **Send, draft, reply, reply-all** with attachments, HTML and correct threading
+- **Send, draft, reply, reply-all, forward** with attachments, HTML and correct threading
 - **Search and read** single emails or whole threads, and save emails and attachments to disk
 - **Organize** with labels, filters and batch operations
 - **Send-as aliases** for mailboxes with several identities
@@ -31,7 +31,7 @@ Full list, with the contributor behind each change: [What this fork adds](docs/f
 
 ## Quick start
 
-1. Create a Google Cloud OAuth client with the Gmail API enabled and save its JSON as `~/.gmail-mcp/gcp-oauth.keys.json` ([step by step](docs/installation.md#setting-up-google-cloud-credentials)).
+1. Install Node.js 20 or later, then create a Google Cloud OAuth client with the Gmail API enabled and save its JSON as `~/.gmail-mcp/gcp-oauth.keys.json` ([step by step](docs/installation.md#setting-up-google-cloud-credentials)).
 2. Sign in: `npx @artymclabin/gmail-mcp auth`. Add `--scopes=gmail.readonly` for read-only access.
 3. Add the server to your MCP client:
 
@@ -51,7 +51,7 @@ Full list, with the contributor behind each change: [What this fork adds](docs/f
 | Guide | What is inside |
 |-------|----------------|
 | [Installation & Authentication](docs/installation.md) | From source, Google Cloud credentials, Docker, Cloud Server Authentication, OAuth scopes |
-| [Client configuration](docs/configuration.md) | Claude Code setup, read-only and full access, several accounts side by side |
+| [Client configuration](docs/configuration.md) | Claude Code setup, read-only and full access, several accounts side by side, the `doctor` token check |
 | [Tools reference](docs/tools.md) | Every tool with parameters and examples |
 | [Filters and search](docs/filters-and-search.md) | Filter criteria, templates, Gmail search operators |
 | [Troubleshooting](docs/troubleshooting.md) | Common errors and fixes |
